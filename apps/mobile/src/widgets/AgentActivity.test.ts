@@ -147,7 +147,8 @@ describe("AgentActivity", () => {
       { ...darkEnvironment, isStale: true },
     );
     const banner = JSON.stringify(layout.banner);
-    expect(banner).toContain("No update from your computer");
+    expect(banner).toContain("No update");
+    expect(banner).toContain("since last update");
     expect(banner).toContain("Was working");
     expect(JSON.stringify(layout.expandedLeading)).not.toContain('"children":"2"');
   });

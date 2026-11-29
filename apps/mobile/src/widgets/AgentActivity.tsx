@@ -79,7 +79,6 @@ export interface AgentActivityText {
   readonly runTime?: string;
   readonly sinceLastUpdate?: string;
   readonly noUpdate?: string;
-  readonly noUpdateFromComputer?: string;
   readonly wasWorking?: string;
   readonly more?: Readonly<Record<string, string>>;
   readonly requestKinds?: Readonly<Record<string, string>>;
@@ -153,7 +152,6 @@ function AgentActivity(
     runTime: text?.runTime ?? "run time",
     sinceLastUpdate: text?.sinceLastUpdate ?? "since last update",
     noUpdate: text?.noUpdate ?? "No update",
-    noUpdateFromComputer: text?.noUpdateFromComputer ?? "No update from your computer",
     wasWorking: text?.wasWorking ?? "Was working",
     more: (count: number) => text?.more?.[String(count)] ?? `+${count} more`,
     requestKind: (kind: string) =>
@@ -268,7 +266,7 @@ function AgentActivity(
       case "completed":
         return copy.done;
       case "stale":
-        return copy.noUpdateFromComputer;
+        return copy.noUpdate;
       case "starting":
         return copy.starting;
       case "running":
@@ -573,7 +571,12 @@ function AgentActivity(
       <VStack
         alignment="leading"
         spacing={2}
-        modifiers={[padding({ vertical: 2, horizontal: 8 }), ...linkModifiers]}
+        modifiers={[
+          padding({ vertical: 2, horizontal: 8 }),
+          // A lone agent's title would otherwise center; keep the Island's leading edge.
+          frame({ maxWidth: 1000, alignment: "leading" }),
+          ...linkModifiers,
+        ]}
       >
         {heroTitle}
         {heroMeta}

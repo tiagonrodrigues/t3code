@@ -73,7 +73,6 @@ export function agentActivityText(
     runTime: resolve(msg("run time", { $context: "caption under a finished run's duration" })),
     sinceLastUpdate: resolve(msg("since last update", { $context: "caption under a timer" })),
     noUpdate: resolve(msg("No update", { $context: "agent status unknown" })),
-    noUpdateFromComputer: resolve(msg("No update from your computer")),
     wasWorking: resolve(msg("Was working", { $context: "last known agent status" })),
     more: countTable(maxCount, (count) =>
       resolve(msg("{count, plural, one {+{count} more} other {+{count} more}}", { count })),
