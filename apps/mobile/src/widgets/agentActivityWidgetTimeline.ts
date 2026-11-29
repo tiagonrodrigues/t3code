@@ -61,6 +61,30 @@ export function agentActivityText(
     needYou: countTable(maxCount, (count) =>
       resolve(msg("{count, plural, one {{count} needs you} other {{count} need you}}", { count })),
     ),
+    working: resolve(msg("Working", { $context: "agent work status" })),
+    starting: resolve(msg("Starting", { $context: "agent work status" })),
+    needsApproval: resolve(msg("Needs approval")),
+    needsReply: resolve(msg("Needs your reply")),
+    approve: resolve(
+      msg("Approve", { $context: "Dynamic Island: an agent waits for an approval" }),
+    ),
+    reply: resolve(msg("Reply", { $context: "Dynamic Island: an agent waits for an answer" })),
+    waitingForYou: resolve(msg("waiting for you", { $context: "caption under a timer" })),
+    runTime: resolve(msg("run time", { $context: "caption under a finished run's duration" })),
+    sinceLastUpdate: resolve(msg("since last update", { $context: "caption under a timer" })),
+    noUpdate: resolve(msg("No update", { $context: "agent status unknown" })),
+    noUpdateFromComputer: resolve(msg("No update from your computer")),
+    wasWorking: resolve(msg("Was working", { $context: "last known agent status" })),
+    more: countTable(maxCount, (count) =>
+      resolve(msg("{count, plural, one {+{count} more} other {+{count} more}}", { count })),
+    ),
+    requestKinds: {
+      command: resolve(msg("wants to run a command")),
+      "file-change": resolve(msg("wants to edit files")),
+      "file-read": resolve(msg("wants to read files")),
+      permission: resolve(msg("asks for permission")),
+      user_input: resolve(msg("has a question")),
+    },
   };
 }
 

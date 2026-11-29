@@ -72,6 +72,11 @@ export interface AgentAwarenessState {
   readonly modelTitle: string;
   readonly updatedAt: string;
   readonly deepLink: string;
+  readonly runStartedAt?: string;
+  readonly waitingSince?: string;
+  readonly requestKind?: string;
+  readonly runEndedAt?: string;
+  readonly branch?: string;
 }
 
 function buildAgentAwarenessDeepLink(input: {
@@ -86,11 +91,14 @@ export interface ProjectThreadAwarenessV2Input {
   readonly project: Pick<Project, "title">;
   readonly thread: Pick<
     OrchestrationV2ThreadShell,
+    | "activityRunStartedAt"
     | "activityRunStatus"
     | "delegatedFrom"
     | "id"
     | "lineage"
     | "latestRunBackgroundWake"
+    | "latestRunCompletedAt"
+    | "latestRunStartedAt"
     | "latestRunStopRequested"
     | "modelSelection"
     | "pendingBackgroundTasks"
@@ -99,7 +107,8 @@ export interface ProjectThreadAwarenessV2Input {
     | "status"
     | "title"
     | "updatedAt"
-  >;
+  > &
+    Partial<Pick<OrchestrationV2ThreadShell, "branch">>;
   /** What a live subagent below this thread is waiting on the user for. */
   readonly pendingSubagentRequest?: SubagentRequestAwareness | null;
 }
@@ -153,6 +162,39 @@ export function projectThreadAwarenessV2(
         : DateTime.max(thread.updatedAt, subagentRequest.updatedAt),
     ),
     deepLink: buildAgentAwarenessDeepLink({ environmentId, threadId: thread.id }),
+    ...awarenessClock(thread, phase, subagentRequest),
+  };
+}
+
+// Times the phone counts from locally; none of them change during a quiet run, so they add no publishes.
+function awarenessClock(
+  thread: ProjectThreadAwarenessV2Input["thread"],
+  phase: AgentAwarenessPhase,
+  subagentRequest: SubagentRequestAwareness | null,
+): Pick<
+  AgentAwarenessState,
+  "runStartedAt" | "waitingSince" | "requestKind" | "runEndedAt" | "branch"
+> {
+  const terminal = phase === "completed" || phase === "failed";
+  const runStartedAt = terminal
+    ? thread.latestRunStartedAt
+    : (thread.activityRunStartedAt ?? thread.latestRunStartedAt);
+  const ownRequest =
+    thread.pendingRuntimeRequest !== null && thread.pendingRuntimeRequest.kind !== "auth_refresh"
+      ? thread.pendingRuntimeRequest
+      : null;
+  const waitingSince =
+    phase === "waiting_for_approval" || phase === "waiting_for_input"
+      ? (ownRequest?.createdAt ?? subagentRequest?.updatedAt)
+      : undefined;
+  return {
+    ...(runStartedAt == null ? {} : { runStartedAt: DateTime.formatIso(runStartedAt) }),
+    ...(waitingSince == null ? {} : { waitingSince: DateTime.formatIso(waitingSince) }),
+    ...(waitingSince != null && ownRequest !== null ? { requestKind: ownRequest.kind } : {}),
+    ...(terminal && thread.latestRunCompletedAt != null
+      ? { runEndedAt: DateTime.formatIso(thread.latestRunCompletedAt) }
+      : {}),
+    ...(thread.branch ? { branch: thread.branch } : {}),
   };
 }
 

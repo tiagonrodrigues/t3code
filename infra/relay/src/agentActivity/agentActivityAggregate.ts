@@ -42,6 +42,11 @@ function aggregateRowForState(state: RelayAgentActivityState) {
     status: statusForPhase(state.phase),
     updatedAt: state.updatedAt,
     deepLink: state.deepLink,
+    ...(state.runStartedAt === undefined ? {} : { runStartedAt: state.runStartedAt }),
+    ...(state.waitingSince === undefined ? {} : { waitingSince: state.waitingSince }),
+    ...(state.requestKind === undefined ? {} : { requestKind: state.requestKind }),
+    ...(state.runEndedAt === undefined ? {} : { runEndedAt: state.runEndedAt }),
+    ...(state.branch === undefined ? {} : { branch: state.branch }),
   };
 }
 

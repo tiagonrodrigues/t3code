@@ -78,6 +78,9 @@ function sanitizeAgentActivityAggregateRow(
     modelTitle: truncateText(row.modelTitle, MAX_SUMMARY_TEXT_LENGTH),
     status: truncateText(row.status, MAX_STATUS_TEXT_LENGTH),
     deepLink: sanitizeDeepLink(row.deepLink),
+    ...(row.branch === undefined
+      ? {}
+      : { branch: truncateText(row.branch, MAX_STATUS_TEXT_LENGTH) }),
   };
 }
 

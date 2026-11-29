@@ -102,4 +102,19 @@ describe("shared agent activity policy", () => {
     ).toBe(false);
     expect(shouldAlertForActivity({ ...input, nowMs: 180_000 })).toBe(false);
   });
+
+  it("hands the phone each row's clock times", () => {
+    const row = aggregate([
+      {
+        ...state,
+        runStartedAt: "1970-01-01T00:00:00.000Z",
+        branch: "fix/relay-flake",
+      },
+    ]).activities[0];
+    expect(row).toMatchObject({
+      runStartedAt: "1970-01-01T00:00:00.000Z",
+      branch: "fix/relay-flake",
+    });
+    expect(row).not.toHaveProperty("waitingSince");
+  });
 });

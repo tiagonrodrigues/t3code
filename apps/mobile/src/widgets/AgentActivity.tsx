@@ -1,4 +1,4 @@
-import { HStack, Image, Spacer, Text, VStack, ZStack } from "@expo/ui/swift-ui";
+import { HStack, Image, Spacer, Text, VStack } from "@expo/ui/swift-ui";
 import type { ComponentProps } from "react";
 import {
   accessibilityElement,
@@ -10,6 +10,8 @@ import {
   layoutPriority,
   lineLimit,
   minimumScaleFactor,
+  monospacedDigit,
+  multilineTextAlignment,
   padding,
   resizable,
   widgetURL,
@@ -41,6 +43,12 @@ export interface AgentActivityRowProps {
   readonly status: string;
   readonly updatedAt: string;
   readonly deepLink: string;
+  /** ISO times the phone counts from on its own; older relays omit them. */
+  readonly runStartedAt?: string;
+  readonly waitingSince?: string;
+  readonly requestKind?: string;
+  readonly runEndedAt?: string;
+  readonly branch?: string;
 }
 
 /**
@@ -61,6 +69,20 @@ export interface AgentActivityText {
   readonly active: Readonly<Record<string, string>>;
   readonly needAttention: Readonly<Record<string, string>>;
   readonly needYou: Readonly<Record<string, string>>;
+  readonly working?: string;
+  readonly starting?: string;
+  readonly needsApproval?: string;
+  readonly needsReply?: string;
+  readonly approve?: string;
+  readonly reply?: string;
+  readonly waitingForYou?: string;
+  readonly runTime?: string;
+  readonly sinceLastUpdate?: string;
+  readonly noUpdate?: string;
+  readonly noUpdateFromComputer?: string;
+  readonly wasWorking?: string;
+  readonly more?: Readonly<Record<string, string>>;
+  readonly requestKinds?: Readonly<Record<string, string>>;
 }
 
 export interface AgentActivityProps {
@@ -86,6 +108,7 @@ function AgentActivity(
   const secondaryForeground = { type: "hierarchical", style: "secondary" } as const;
   const monochrome =
     environment.widgetRenderingMode === "accented" || environment.widgetRenderingMode === "vibrant";
+  const stale = environment.isStale;
 
   // iPhone uses dark Live Activity material, macOS light; choose the web palette variant by color scheme.
   const isLightScheme = environment.colorScheme === "light";
@@ -114,68 +137,167 @@ function AgentActivity(
     }
   };
 
+  // English fallbacks: Live Activities updated by push carry no translated text.
+  const copy = {
+    working: text?.working ?? "Working",
+    starting: text?.starting ?? "Starting",
+    needsApproval: text?.needsApproval ?? "Needs approval",
+    needsReply: text?.needsReply ?? "Needs your reply",
+    approval: text?.approval ?? "Approval",
+    input: text?.input ?? "Input",
+    approve: text?.approve ?? "Approve",
+    reply: text?.reply ?? "Reply",
+    failed: text?.failed ?? "Failed",
+    done: text?.done ?? "Done",
+    waitingForYou: text?.waitingForYou ?? "waiting for you",
+    runTime: text?.runTime ?? "run time",
+    sinceLastUpdate: text?.sinceLastUpdate ?? "since last update",
+    noUpdate: text?.noUpdate ?? "No update",
+    noUpdateFromComputer: text?.noUpdateFromComputer ?? "No update from your computer",
+    wasWorking: text?.wasWorking ?? "Was working",
+    more: (count: number) => text?.more?.[String(count)] ?? `+${count} more`,
+    requestKind: (kind: string) =>
+      text?.requestKinds?.[kind] ??
+      (
+        {
+          command: "wants to run a command",
+          "file-change": "wants to edit files",
+          "file-read": "wants to read files",
+          permission: "asks for permission",
+          user_input: "has a question",
+        } as Readonly<Record<string, string>>
+      )[kind] ??
+      "wants to use a tool",
+  };
+
+  const isAttention = (phase: AgentActivityPhase) =>
+    phase === "waiting_for_approval" || phase === "waiting_for_input";
+  const isTerminal = (phase: AgentActivityPhase) => phase === "completed" || phase === "failed";
+  // An expired card no longer knows whether in-flight work still runs; finished rows stay true.
+  const shownPhase = (phase: AgentActivityPhase): AgentActivityPhase =>
+    stale && !isTerminal(phase) ? "stale" : phase;
   const phasePriority = (phase: AgentActivityPhase): number => {
-    if (phase === "waiting_for_approval" || phase === "waiting_for_input") return 0;
+    if (isAttention(phase)) return 0;
     if (phase === "failed") return 1;
     if (phase === "running" || phase === "starting") return 2;
     return 3;
   };
-  // Mark in-flight rows stale after expiry so they cannot claim agents still work.
-  const activities: ReadonlyArray<AgentActivityRowProps> = environment.isStale
-    ? props.activities.map((row) =>
-        row.phase === "completed" || row.phase === "failed"
-          ? row
-          : { ...row, phase: "stale", status: text?.outOfDate ?? "Out of date" },
-      )
-    : props.activities;
-  const ordered = [...activities].sort((a, b) => phasePriority(a.phase) - phasePriority(b.phase));
-  const row0 = ordered[0];
-  const row1 = ordered[1];
-  const row2 = ordered[2];
-  const row3 = ordered[3];
-  const row4 = ordered[4];
-
-  const attentionRows = activities.filter(
-    (row) => row.phase === "waiting_for_approval" || row.phase === "waiting_for_input",
+  const ordered = [...props.activities].sort(
+    (a, b) => phasePriority(a.phase) - phasePriority(b.phase),
   );
-  const attentionRow = attentionRows[0];
-  const failedRow = activities.find((row) => row.phase === "failed");
-  const heroRow = attentionRow ?? failedRow ?? row0;
-  const tint = phaseTint(heroRow?.phase);
-  const headerTint = attentionRow
-    ? phaseTint(attentionRow.phase)
-    : failedRow
-      ? phaseTint(failedRow.phase)
-      : tint;
-
+  const hero = ordered[0];
+  const others = ordered.slice(1);
+  const heroPhase = hero ? shownPhase(hero.phase) : "running";
+  const tint = phaseTint(heroPhase);
   const allDone = props.activeCount === 0;
-  const doneLabel = failedRow ? (text?.failed ?? "Failed") : (text?.done ?? "Done");
-  const outcomeLabel = failedRow
-    ? (text?.workFailed ?? "Agent work failed")
-    : (text?.workCompleted ?? "Agent work completed");
 
-  const agentWord = props.activeCount === 1 ? "agent" : "agents";
-  const agentsLabel = allDone
-    ? outcomeLabel
-    : environment.isStale
-      ? (text?.statusOutOfDate ?? "Agent status out of date")
-      : (text?.activeAgents[String(props.activeCount)] ??
-        `${props.activeCount} active ${agentWord}`);
-  const attentionSuffix =
-    attentionRows.length > 0
-      ? (text?.needAttention[String(attentionRows.length)] ??
-        `${attentionRows.length} need${attentionRows.length === 1 ? "s" : ""} attention`)
-      : "";
-  const activeLabel = allDone
-    ? doneLabel
-    : environment.isStale
-      ? (text?.outOfDate ?? "Out of date")
-      : (text?.active[String(props.activeCount)] ?? `${props.activeCount} active`);
-  const showCompactGlyph = !attentionRow && !failedRow && !allDone && !environment.isStale;
-  const summary = attentionSuffix || activeLabel;
+  const toDate = (iso: string | undefined): Date | null => {
+    if (!iso) return null;
+    const date = new Date(iso);
+    return Number.isNaN(date.getTime()) ? null : date;
+  };
+  const formatDuration = (start: Date, end: Date): string => {
+    const total = Math.max(0, Math.floor((end.getTime() - start.getTime()) / 1000));
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const seconds = String(total % 60).padStart(2, "0");
+    return hours > 0
+      ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}`
+      : `${minutes}:${seconds}`;
+  };
+
+  // A live clock counts up on the phone from `since`; a frozen one is a finished run's length.
+  type Clock =
+    | { readonly since: Date; readonly caption: string }
+    | { readonly frozen: string; readonly caption: string };
+  const clockFor = (row: AgentActivityRowProps | undefined): Clock | null => {
+    if (!row) return null;
+    if (stale && !isTerminal(row.phase)) {
+      const since = toDate(props.updatedAt);
+      return since ? { since, caption: copy.sinceLastUpdate } : null;
+    }
+    if (isAttention(row.phase)) {
+      const since = toDate(row.waitingSince);
+      return since ? { since, caption: copy.waitingForYou } : null;
+    }
+    if (isTerminal(row.phase)) {
+      const start = toDate(row.runStartedAt);
+      const end = toDate(row.runEndedAt);
+      return start && end ? { frozen: formatDuration(start, end), caption: copy.runTime } : null;
+    }
+    const since = toDate(row.runStartedAt);
+    return since ? { since, caption: "" } : null;
+  };
+  // Timer text claims all offered width in a Live Activity, so every clock gets a fixed frame.
+  const renderClock = (clock: Clock, size: number, color: Foreground, width: number) =>
+    "since" in clock ? (
+      <Text
+        date={clock.since}
+        dateStyle="timer"
+        modifiers={[
+          font({ weight: "semibold", size }),
+          monospacedDigit(),
+          foregroundStyle(color),
+          multilineTextAlignment("trailing"),
+          lineLimit(1),
+          minimumScaleFactor(0.7),
+          frame({ width, alignment: "trailing" }),
+        ]}
+      />
+    ) : (
+      <Text
+        modifiers={[
+          font({ weight: "semibold", size }),
+          monospacedDigit(),
+          foregroundStyle(color),
+          lineLimit(1),
+        ]}
+      >
+        {clock.frozen}
+      </Text>
+    );
+
+  const phaseLabel = (phase: AgentActivityPhase): string => {
+    switch (phase) {
+      case "waiting_for_approval":
+        return copy.needsApproval;
+      case "waiting_for_input":
+        return copy.needsReply;
+      case "failed":
+        return copy.failed;
+      case "completed":
+        return copy.done;
+      case "stale":
+        return copy.noUpdateFromComputer;
+      case "starting":
+        return copy.starting;
+      case "running":
+      default:
+        return copy.working;
+    }
+  };
+  const shortLabel = (phase: AgentActivityPhase): string => {
+    switch (phase) {
+      case "waiting_for_approval":
+        return copy.approval;
+      case "waiting_for_input":
+        return copy.input;
+      case "stale":
+        return copy.noUpdate;
+      default:
+        return phaseLabel(phase);
+    }
+  };
+  const requestLabel = (kind: string | undefined): string | null =>
+    kind ? copy.requestKind(kind) : null;
+  const metaFor = (row: AgentActivityRowProps): string => {
+    const request = isAttention(row.phase) && !stale ? requestLabel(row.requestKind) : null;
+    if (request) return `${row.projectTitle} · ${request}`;
+    return row.branch ? `${row.projectTitle} · ${row.branch}` : row.projectTitle;
+  };
 
   // Widget taps target the containing app, so its production scheme is safe in every build.
-  const deepLinkRow = attentionRow ?? row0;
+  const deepLinkRow = ordered.find((row) => isAttention(row.phase)) ?? hero;
   const deepLink =
     deepLinkRow && deepLinkRow.deepLink.startsWith("/") && !deepLinkRow.deepLink.startsWith("//")
       ? `t3code://${deepLinkRow.deepLink.slice(1)}`
@@ -218,39 +340,6 @@ function AgentActivity(
       <Image systemName={systemName} modifiers={[resizable()]} />
     </HStack>
   );
-
-  const renderCompactRow = (row: AgentActivityRowProps) => (
-    <HStack spacing={7} alignment="center">
-      <Text
-        modifiers={[
-          font({ weight: "semibold", size: 13 }),
-          foregroundStyle(primaryForeground),
-          lineLimit(1),
-        ]}
-      >
-        {row.threadTitle}
-      </Text>
-      {/* Bare texts share shrinkage proportionally; project frames or layoutPriority would prevent balanced truncation. */}
-      <Text modifiers={[font({ size: 11 }), foregroundStyle(secondaryForeground), lineLimit(1)]}>
-        {row.projectTitle}
-      </Text>
-      <Spacer minLength={8} />
-      <Text
-        modifiers={[
-          font({ weight: "semibold", size: 11 }),
-          foregroundStyle(phaseTint(row.phase)),
-          layoutPriority(1),
-        ]}
-      >
-        {row.status}
-      </Text>
-    </HStack>
-  );
-
-  // Image views only honor `resizable` directly (frame/foregroundStyle are
-  // dropped), so we size it via a container frame the resizable image fills and
-  // tint it through the container's foreground style, which the template image
-  // inherits.
   const renderLogo = (height: number, color: Foreground, modifiers: typeof linkModifiers = []) => (
     <HStack
       modifiers={[frame({ width: height * 1.5, height }), foregroundStyle(color), ...modifiers]}
@@ -259,154 +348,240 @@ function AgentActivity(
     </HStack>
   );
 
+  const heroClock = clockFor(hero);
+  const heroClockColor = heroPhase === "stale" ? secondaryForeground : tint;
+
+  const renderOtherRow = (row: AgentActivityRowProps) => {
+    const phase = shownPhase(row.phase);
+    const color = phaseTint(phase);
+    const clock = phase === "stale" ? null : clockFor(row);
+    return (
+      <HStack spacing={7} alignment="center">
+        {renderGlyph(phaseSymbol(phase), 12, color)}
+        <Text
+          modifiers={[
+            font({ weight: "medium", size: 13 }),
+            foregroundStyle(primaryForeground),
+            lineLimit(1),
+          ]}
+        >
+          {row.threadTitle}
+        </Text>
+        {/* Bare texts share shrinkage proportionally; frames here would prevent balanced truncation. */}
+        <Text modifiers={[font({ size: 11 }), foregroundStyle(secondaryForeground), lineLimit(1)]}>
+          {row.projectTitle}
+        </Text>
+        <Spacer minLength={8} />
+        {phase === "stale" ? (
+          <Text
+            modifiers={[
+              font({ size: 12 }),
+              foregroundStyle(secondaryForeground),
+              layoutPriority(1),
+            ]}
+          >
+            {copy.wasWorking}
+          </Text>
+        ) : clock && !isAttention(row.phase) ? (
+          renderClock(clock, 13, color, 58)
+        ) : (
+          <Text
+            modifiers={[
+              font({ weight: "semibold", size: 12 }),
+              foregroundStyle(color),
+              layoutPriority(1),
+            ]}
+          >
+            {shortLabel(phase)}
+          </Text>
+        )}
+      </HStack>
+    );
+  };
+  const renderOthers = (maxRows: number) => {
+    const shown = others.length > maxRows ? others.slice(0, maxRows - 1) : others;
+    const hidden = others.length - shown.length;
+    return (
+      <VStack alignment="leading" spacing={5}>
+        {shown[0] ? renderOtherRow(shown[0]) : null}
+        {shown[1] ? renderOtherRow(shown[1]) : null}
+        {shown[2] ? renderOtherRow(shown[2]) : null}
+        {hidden > 0 ? (
+          <Text modifiers={[font({ size: 12 }), foregroundStyle(secondaryForeground)]}>
+            {copy.more(hidden)}
+          </Text>
+        ) : null}
+      </VStack>
+    );
+  };
+
+  const heroTitle = hero ? (
+    <Text
+      modifiers={[
+        font({ weight: "semibold", size: 16 }),
+        foregroundStyle(primaryForeground),
+        lineLimit(1),
+      ]}
+    >
+      {hero.threadTitle}
+    </Text>
+  ) : null;
+  const heroMeta = hero ? (
+    <Text modifiers={[font({ size: 13 }), foregroundStyle(secondaryForeground), lineLimit(1)]}>
+      {metaFor(hero)}
+    </Text>
+  ) : null;
+
+  // The compact Island stays one glance: a live clock while agents work, a word when they need you or end.
+  const compactWord =
+    heroPhase === "waiting_for_approval"
+      ? copy.approve
+      : heroPhase === "waiting_for_input"
+        ? copy.reply
+        : heroPhase === "failed"
+          ? copy.failed
+          : allDone
+            ? copy.done
+            : null;
+  const compactAccessibility = hero ? `${phaseLabel(heroPhase)}, ${hero.threadTitle}` : "";
+
   return {
     banner: (
       <VStack
         alignment="leading"
-        spacing={6}
+        spacing={0}
         modifiers={[
           padding({ all: 14 }),
           // A clear tint reveals iOS 26's glass material; older hosts keep the standard surface.
           activityBackgroundTint(environment.isLiquidGlassAvailable ? "clear" : null),
-          ...(deepLink ? [widgetURL(deepLink)] : []),
+          ...linkModifiers,
         ]}
       >
-        <ZStack>
-          <HStack spacing={0} alignment="center">
-            {renderLogo(13, primaryForeground)}
-            <Spacer minLength={0} />
-          </HStack>
-          <HStack spacing={6} alignment="center">
-            <Spacer minLength={0} />
-            <Text
-              modifiers={[
-                font({ weight: "semibold", size: 13 }),
-                foregroundStyle(allDone ? headerTint : primaryForeground),
-                lineLimit(1),
-              ]}
-            >
-              {agentsLabel}
-            </Text>
-            {attentionSuffix ? (
-              <Text modifiers={[font({ size: 13 }), foregroundStyle(secondaryForeground)]}>·</Text>
-            ) : null}
-            {attentionSuffix ? (
+        <HStack spacing={12} alignment="top">
+          <VStack alignment="leading" spacing={3}>
+            <HStack spacing={6} alignment="center">
+              {renderGlyph(phaseSymbol(heroPhase), 15, tint)}
               <Text
                 modifiers={[
                   font({ weight: "semibold", size: 13 }),
-                  foregroundStyle(headerTint),
+                  foregroundStyle(tint),
                   lineLimit(1),
                 ]}
               >
-                {attentionSuffix}
+                {phaseLabel(heroPhase)}
               </Text>
-            ) : null}
-            <Spacer minLength={0} />
-          </HStack>
-        </ZStack>
-        {row0 ? renderCompactRow(row0) : null}
-        {row1 ? renderCompactRow(row1) : null}
-        {row2 ? renderCompactRow(row2) : null}
-        {row3 ? renderCompactRow(row3) : null}
-        {row4 ? renderCompactRow(row4) : null}
-      </VStack>
-    ),
-    bannerSmall: (
-      <VStack alignment="leading" spacing={5} modifiers={[padding({ all: 10 })]}>
-        <HStack spacing={7} alignment="center">
-          {renderLogo(14, primaryForeground)}
-          <Text
-            modifiers={[
-              font({ weight: "bold", size: 13 }),
-              foregroundStyle(headerTint),
-              lineLimit(1),
-            ]}
-          >
-            {attentionRows.length > 0 ? summary : activeLabel}
-          </Text>
-          <Spacer minLength={6} />
+            </HStack>
+            {heroTitle}
+            {heroMeta}
+          </VStack>
+          <Spacer minLength={8} />
+          {heroClock ? (
+            <VStack alignment="trailing" spacing={1}>
+              {renderClock(heroClock, 26, heroClockColor, 104)}
+              {heroClock.caption ? (
+                <Text
+                  modifiers={[
+                    font({ size: 11 }),
+                    foregroundStyle(secondaryForeground),
+                    lineLimit(1),
+                  ]}
+                >
+                  {heroClock.caption}
+                </Text>
+              ) : null}
+            </VStack>
+          ) : (
+            renderLogo(14, primaryForeground)
+          )}
         </HStack>
-        {row0 ? (
-          <HStack spacing={7} alignment="center">
-            <Text
-              modifiers={[
-                font({ weight: "semibold", size: 12 }),
-                foregroundStyle(primaryForeground),
-                lineLimit(1),
-              ]}
-            >
-              {row0.threadTitle}
-            </Text>
-            <Spacer minLength={6} />
-            <Text modifiers={[font({ size: 11 }), foregroundStyle(phaseTint(row0.phase))]}>
-              {row0.status}
-            </Text>
-          </HStack>
+        {others.length > 0 ? (
+          <VStack alignment="leading" spacing={0} modifiers={[padding({ top: 10 })]}>
+            {renderOthers(3)}
+          </VStack>
         ) : null}
       </VStack>
     ),
+    bannerSmall: (
+      <VStack alignment="leading" spacing={4} modifiers={[padding({ all: 10 })]}>
+        <HStack spacing={6} alignment="center">
+          {renderGlyph(phaseSymbol(heroPhase), 13, tint)}
+          <Text
+            modifiers={[
+              font({ weight: "semibold", size: 12 }),
+              foregroundStyle(tint),
+              lineLimit(1),
+            ]}
+          >
+            {shortLabel(heroPhase)}
+          </Text>
+          <Spacer minLength={6} />
+          {heroClock ? renderClock(heroClock, 12, heroClockColor, 52) : null}
+        </HStack>
+        {heroTitle}
+      </VStack>
+    ),
     compactLeading: renderLogo(14, tint, linkModifiers),
-    // While agents are only working, stay quiet: the thread list's Working
-    // glyph marks the activity without a count. Labels appear only for
-    // attention or outcomes.
-    compactTrailing: showCompactGlyph ? (
+    compactTrailing: (
       <HStack
         modifiers={[
           accessibilityElement("ignore"),
-          accessibilityLabel(agentsLabel),
+          accessibilityLabel(compactAccessibility),
           ...linkModifiers,
         ]}
       >
-        {renderGlyph(phaseSymbol(heroRow?.phase ?? "running"), 14, tint)}
+        {heroPhase === "stale" ? (
+          renderGlyph(phaseSymbol("stale"), 14, secondaryForeground)
+        ) : compactWord ? (
+          <Text
+            modifiers={[
+              font({ weight: "semibold", size: 13 }),
+              foregroundStyle(tint),
+              lineLimit(1),
+              minimumScaleFactor(0.6),
+            ]}
+          >
+            {compactWord}
+          </Text>
+        ) : heroClock ? (
+          renderClock(heroClock, 13, tint, 50)
+        ) : (
+          renderGlyph(phaseSymbol(heroPhase), 14, tint)
+        )}
       </HStack>
-    ) : (
-      <Text
-        modifiers={[
-          font({ weight: "semibold", size: 11 }),
-          foregroundStyle(tint),
-          lineLimit(1),
-          minimumScaleFactor(0.5),
-          ...linkModifiers,
-        ]}
-      >
-        {attentionRow
-          ? attentionRow.phase === "waiting_for_approval"
-            ? // oxlint-disable-next-line t3code/no-untranslated-copy -- fallback for a Live Activity without translated text
-              (text?.approval ?? "Approval")
-            : // oxlint-disable-next-line t3code/no-untranslated-copy -- fallback for a Live Activity without translated text
-              (text?.input ?? "Input")
-          : failedRow
-            ? // oxlint-disable-next-line t3code/no-untranslated-copy -- fallback for a Live Activity without translated text
-              (text?.failed ?? "Failed")
-            : activeLabel}
-      </Text>
     ),
-    minimal: heroRow
-      ? renderGlyph(phaseSymbol(heroRow.phase), 13, phaseTint(heroRow.phase), linkModifiers)
-      : renderLogo(11, tint, linkModifiers),
+    minimal:
+      heroClock && "since" in heroClock && !isAttention(heroPhase) && heroPhase !== "stale"
+        ? renderClock(heroClock, 11, tint, 34)
+        : renderGlyph(phaseSymbol(heroPhase), 14, tint, linkModifiers),
     expandedLeading: (
-      <HStack spacing={5} alignment="center" modifiers={[padding({ leading: 4, vertical: 4 })]}>
-        {renderLogo(15, tint)}
-        <Text modifiers={[font({ weight: "bold", size: 13 }), foregroundStyle(tint)]}>
-          {allDone || environment.isStale ? activeLabel : `${props.activeCount}`}
+      <HStack spacing={6} alignment="center" modifiers={[padding({ leading: 4, vertical: 4 })]}>
+        {renderGlyph(phaseSymbol(heroPhase), 15, tint)}
+        <Text
+          modifiers={[font({ weight: "semibold", size: 13 }), foregroundStyle(tint), lineLimit(1)]}
+        >
+          {shortLabel(heroPhase)}
         </Text>
       </HStack>
     ),
     expandedCenter: null,
-    expandedTrailing: null,
+    expandedTrailing: heroClock ? (
+      <HStack modifiers={[padding({ trailing: 4, vertical: 4 })]}>
+        {renderClock(heroClock, 17, heroClockColor, 72)}
+      </HStack>
+    ) : null,
     expandedBottom: (
       <VStack
         alignment="leading"
-        spacing={5}
-        modifiers={
-          deepLink
-            ? [padding({ vertical: 2, horizontal: 8 }), widgetURL(deepLink)]
-            : [padding({ vertical: 2, horizontal: 8 })]
-        }
+        spacing={2}
+        modifiers={[padding({ vertical: 2, horizontal: 8 }), ...linkModifiers]}
       >
-        {row0 ? renderCompactRow(row0) : null}
-        {row1 ? renderCompactRow(row1) : null}
-        {row2 ? renderCompactRow(row2) : null}
+        {heroTitle}
+        {heroMeta}
+        {others.length > 0 ? (
+          <VStack alignment="leading" spacing={0} modifiers={[padding({ top: 8 })]}>
+            {renderOthers(2)}
+          </VStack>
+        ) : null}
       </VStack>
     ),
   };

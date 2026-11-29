@@ -116,6 +116,22 @@ export const RelayDeviceUnregistrationParams = Schema.Struct({
 });
 export type RelayDeviceUnregistrationParams = typeof RelayDeviceUnregistrationParams.Type;
 
+/**
+ * Times the phone counts from on its own, so a card stays live between pushes. All optional:
+ * older servers omit them and older relays drop them.
+ */
+const RelayAgentActivityClockFields = {
+  /** ISO time the current or latest run started. */
+  runStartedAt: Schema.optional(TrimmedNonEmptyString),
+  /** ISO time the user-facing request appeared, for approval and input phases. */
+  waitingSince: Schema.optional(TrimmedNonEmptyString),
+  /** What the pending request asks for, such as `command` or `file-change`. */
+  requestKind: Schema.optional(TrimmedNonEmptyString),
+  /** ISO time the run finished, for completed and failed phases. */
+  runEndedAt: Schema.optional(TrimmedNonEmptyString),
+  branch: Schema.optional(TrimmedNonEmptyString),
+};
+
 export const RelayAgentActivityState = Schema.Struct({
   environmentId: EnvironmentId,
   threadId: ThreadId,
@@ -127,6 +143,7 @@ export const RelayAgentActivityState = Schema.Struct({
   modelTitle: TrimmedNonEmptyString,
   updatedAt: TrimmedNonEmptyString,
   deepLink: TrimmedNonEmptyString,
+  ...RelayAgentActivityClockFields,
 });
 export type RelayAgentActivityState = typeof RelayAgentActivityState.Type;
 
@@ -140,6 +157,7 @@ export const RelayAgentActivityAggregateRow = Schema.Struct({
   status: TrimmedNonEmptyString,
   updatedAt: TrimmedNonEmptyString,
   deepLink: TrimmedNonEmptyString,
+  ...RelayAgentActivityClockFields,
 });
 export type RelayAgentActivityAggregateRow = typeof RelayAgentActivityAggregateRow.Type;
 

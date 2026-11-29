@@ -23,8 +23,12 @@ describe("projectThreadAwarenessV2", () => {
     overrides: Partial<
       Pick<
         OrchestrationV2ThreadShell,
+        | "activityRunStartedAt"
         | "activityRunStatus"
+        | "branch"
         | "latestRunBackgroundWake"
+        | "latestRunCompletedAt"
+        | "latestRunStartedAt"
         | "latestRunStopRequested"
         | "status"
         | "pendingBackgroundTasks"
@@ -292,5 +296,54 @@ describe("projectThreadAwarenessV2", () => {
         }),
       }),
     ).toMatchObject({ phase: "running", headline: "Agent is working" });
+  });
+
+  it("gives the phone the times to count from, so a quiet run needs no extra publishes", () => {
+    const startedAt = DateTime.makeUnsafe("2026-05-22T11:40:00.000Z");
+    const askedAt = DateTime.makeUnsafe("2026-05-22T11:57:00.000Z");
+    const environmentId = "env-1" as EnvironmentId;
+
+    expect(
+      projectThreadAwarenessV2({
+        environmentId,
+        project,
+        thread: v2Thread({ activityRunStartedAt: startedAt, branch: "fix/relay-flake" }),
+      }),
+    ).toMatchObject({ runStartedAt: "2026-05-22T11:40:00.000Z", branch: "fix/relay-flake" });
+
+    expect(
+      projectThreadAwarenessV2({
+        environmentId,
+        project,
+        thread: v2Thread({
+          activityRunStartedAt: startedAt,
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("request-command"),
+            kind: "command",
+            createdAt: askedAt,
+          },
+        }),
+      }),
+    ).toMatchObject({
+      phase: "waiting_for_approval",
+      waitingSince: "2026-05-22T11:57:00.000Z",
+      requestKind: "command",
+    });
+
+    const finished = projectThreadAwarenessV2({
+      environmentId,
+      project,
+      thread: v2Thread({
+        status: "completed",
+        latestRunStartedAt: startedAt,
+        latestRunCompletedAt: updatedAt,
+      }),
+    });
+    expect(finished).toMatchObject({
+      phase: "completed",
+      runStartedAt: "2026-05-22T11:40:00.000Z",
+      runEndedAt: NOW,
+    });
+    expect(finished).not.toHaveProperty("waitingSince");
   });
 });
